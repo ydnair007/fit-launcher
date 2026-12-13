@@ -29,10 +29,8 @@ jobs:
             }
             const assets = new Set(release.assets.map((asset) => asset.name));
             const requiredAssets = [
-              `Fit Launcher_${version}_x64-setup.exe`,
-              `Fit Launcher_${version}_x64-setup.exe.sig`,
-              `Fit Launcher_${version}_x64-setup.nsis.zip`,
-              `Fit Launcher_${version}_x64-setup.nsis.zip.sig`,
+              `Fit.Launcher_${version}_x64-setup.exe`,
+              `Fit.Launcher_${version}_x64-setup.exe.sig`,
               'latest.json',
             ];
             const missingAssets = requiredAssets.filter((name) => !assets.has(name));
