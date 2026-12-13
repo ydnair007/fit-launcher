@@ -22,22 +22,31 @@ function DownloadConfigurationPage(props: { settingsPart: DownloadSettingsPart }
   const [saveLabel, setSaveLabel] = createSignal("Save");
   const [dirtyPaths, setDirtyPaths] = createSignal<Set<string>>(new Set());
   const [pulsePaths, setPulsePaths] = createSignal<Set<string>>(new Set());
+  const [loadError, setLoadError] = createSignal(false);
   const selectedPart = () => props.settingsPart || "general";
 
   async function loadSettings() {
-    const settings = await DownloadSettingsApi.getDownloadSettings();
-    if (settings.status === "ok") {
-      setGlobalTorrentConfig(settings.data);
-      setDirtyPaths(new Set<string>()); // Clear dirty tracking on load
-    } else {
-      await showError(settings.error, "Error getting the download settings");
+    setLoadError(false);
+    setGlobalTorrentConfig(null);
+    try {
+      const settings = await DownloadSettingsApi.getDownloadSettings();
+      if (settings.status === "ok") {
+        setGlobalTorrentConfig(settings.data);
+        setDirtyPaths(new Set<string>()); // Clear dirty tracking on load
+      } else {
+        setLoadError(true);
+        await showError(settings.error, "Error getting the download settings");
+      }
+    } catch (error) {
+      setLoadError(true);
+      await showError(error, "Error getting the download settings");
     }
   }
 
   // Re-fetch settings when switching sub-pages (discards unsaved changes)
   createEffect(on(
     selectedPart,
-    () => { loadSettings(); },
+    () => { void loadSettings(); },
     { defer: false }
   ));
 
@@ -99,7 +108,14 @@ function DownloadConfigurationPage(props: { settingsPart: DownloadSettingsPart }
   const savePulse = (path: string) => pulsePaths().has(path);
 
   return (
-    <Show when={globalTorrentConfig()} fallback={<LoadingPage />}>
+    <Show when={globalTorrentConfig()} fallback={
+      <Show when={loadError()} fallback={<LoadingPage />}>
+        <div role="alert" class="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+          <p class="text-sm text-muted">Download settings could not be loaded.</p>
+          <Button label="Retry" variant="bordered" onClick={() => void loadSettings()} />
+        </div>
+      </Show>
+    }>
       <div class="flex flex-col gap-6 h-full w-auto p-3 justify-between">
         {{
           general: (

@@ -11,6 +11,7 @@ import { GlobalSettingsApi } from "../../api/settings/api";
 import { commands } from "../../bindings";
 import { routeHistory } from "../../stores/routeStore";
 import { hideCharacterArtwork } from "../../stores/characterArtwork";
+import { message } from "@tauri-apps/plugin-dialog";
 
 export default function Topbar() {
   const [isMaximized, setIsMaximized] = createSignal(false);
@@ -23,6 +24,17 @@ export default function Topbar() {
   const appWindow = getCurrentWebviewWindow();
   const windowSizeKey = "main-window-size";
   let unlistenResize: (() => void) | undefined;
+  let unlistenNetworkFailure: (() => void) | undefined;
+  let unlistenScrapingFailure: (() => void) | undefined;
+  const handleGlobalKeyDown = async (e: KeyboardEvent) => {
+    if (e.key !== "F11") return;
+    e.preventDefault();
+    try {
+      await toggleFullscreen();
+    } catch (error) {
+      console.error("Could not toggle fullscreen:", error);
+    }
+  };
   let resizeVersion = 0;
   let disposed = false;
 
@@ -47,47 +59,58 @@ export default function Topbar() {
   onCleanup(() => {
     disposed = true;
     unlistenResize?.();
+    unlistenNetworkFailure?.();
+    unlistenScrapingFailure?.();
+    document.removeEventListener("keydown", handleGlobalKeyDown);
   });
 
   async function handleWindowClose() {
-    const settings = await GlobalSettingsApi.getGamehubSettings();
+    try {
+      const settings = await GlobalSettingsApi.getGamehubSettings();
 
-    if (settings.close_to_tray) {
-      await appWindow.hide();
+      if (settings.close_to_tray) {
+        await appWindow.hide();
 
-      let permissionGranted = await isPermissionGranted();
-      if (!permissionGranted) {
-        const permission = await requestPermission();
-        permissionGranted = permission === "granted";
+        let permissionGranted = await isPermissionGranted();
+        if (!permissionGranted) {
+          const permission = await requestPermission();
+          permissionGranted = permission === "granted";
+        }
+        if (permissionGranted) {
+          await sendNotification({
+            title: "FitLauncher is running in the tray",
+            body: "The app was minimized to the system tray. You can change this behavior in Settings."
+          });
+        }
+        return;
       }
-      if (permissionGranted) {
-        sendNotification({
-          title: "FitLauncher is running in the tray",
-          body: "The app was minimized to the system tray. You can change this behavior in Settings."
+
+      // Close instantly mode - check if controller is running
+      const controllerRunning = await commands.isControllerRunning();
+
+      if (controllerRunning) {
+        // Warn user that controller will be killed
+        createBasicChoicePopup({
+          infoTitle: "Installation In Progress",
+          infoMessage: "An installation is currently running. Closing will stop the installation.\n\nAre you sure you want to exit?",
+          confirmLabel: "Exit Anyway",
+          cancelLabel: "Cancel",
+          action: async () => {
+            await commands.quitApp();
+          },
         });
+        return;
       }
-      return;
-    }
 
-    // Close instantly mode - check if controller is running
-    const controllerRunning = await commands.isControllerRunning();
-
-    if (controllerRunning) {
-      // Warn user that controller will be killed
-      createBasicChoicePopup({
-        infoTitle: "Installation In Progress",
-        infoMessage: "An installation is currently running. Closing will stop the installation.\n\nAre you sure you want to exit?",
-        confirmLabel: "Exit Anyway",
-        cancelLabel: "Cancel",
-        action: async () => {
-          await commands.quitApp();
-        },
+      // No controller running, exit immediately
+      await commands.quitApp();
+    } catch (error) {
+      console.error("Could not close Fit Launcher:", error);
+      await message("Fit Launcher could not close cleanly. Please try again.", {
+        title: "Could Not Close",
+        kind: "error",
       });
-      return;
     }
-
-    // No controller running, exit immediately
-    await commands.quitApp();
   }
 
   async function handleMaximize() {
@@ -153,20 +176,24 @@ export default function Topbar() {
     }
     unlistenResize = stop;
 
-    document.addEventListener("keydown", async (e) => {
-      if (e.key === "F11") {
-        e.preventDefault();
-        await toggleFullscreen();
-      }
-    });
+    document.addEventListener("keydown", handleGlobalKeyDown);
 
-    listen('network-failure', (event: Event<{ message: string }>) => {
+    unlistenNetworkFailure = await listen('network-failure', (event: Event<{ message: string }>) => {
       console.error(`Network failure: ${event.payload.message}`);
     });
+    if (disposed) {
+      unlistenNetworkFailure();
+      unlistenNetworkFailure = undefined;
+      return;
+    }
 
-    listen('scraping_failed_event', (event: Event<{ message: string }>) => {
+    unlistenScrapingFailure = await listen('scraping_failed_event', (event: Event<{ message: string }>) => {
       console.error('Scraping failed:', event.payload.message);
     });
+    if (disposed) {
+      unlistenScrapingFailure();
+      unlistenScrapingFailure = undefined;
+    }
 
   });
 

@@ -113,7 +113,38 @@ $packageManager = if ($hasPnpmLock -and $pnpm) {
 }
 $usingPnpm = $pnpm -and ($packageManager.Source -eq $pnpm.Source)
 $tauriCommand = Join-Path $projectRoot "node_modules\.bin\tauri.cmd"
-if (-not (Test-Path $tauriCommand)) {
+$installDependencies = -not (Test-Path $tauriCommand)
+
+# Tauri rejects plugin JS packages whose installed minor versions do not match
+# their Rust crates. This can happen when node_modules was installed from a
+# different lockfile/package manager. Compare the installation with the npm
+# lockfile and restore its pinned versions before building.
+if (-not $installDependencies -and $hasNpmLock -and -not $hasPnpmLock) {
+    try {
+        $lock = Get-Content -LiteralPath (Join-Path $projectRoot "package-lock.json") -Raw | ConvertFrom-Json
+        foreach ($plugin in @("fs", "notification", "process", "shell")) {
+            $key = "node_modules/@tauri-apps/plugin-$plugin"
+            $lockedEntry = $lock.packages.PSObject.Properties[$key]
+            $lockedVersion = if ($lockedEntry) { $lockedEntry.Value.version } else { $null }
+            $installedPackage = Join-Path $projectRoot "node_modules\@tauri-apps\plugin-$plugin\package.json"
+            if (-not $lockedVersion -or -not (Test-Path -LiteralPath $installedPackage)) {
+                $installDependencies = $true
+                break
+            }
+            $installedVersion = (Get-Content -LiteralPath $installedPackage -Raw | ConvertFrom-Json).version
+            if ($installedVersion -ne $lockedVersion) {
+                Write-Host "Installed Tauri plugin $plugin ($installedVersion) differs from package-lock.json ($lockedVersion). Restoring locked dependencies..." -ForegroundColor Yellow
+                $installDependencies = $true
+                break
+            }
+        }
+    } catch {
+        Write-Host "Could not verify installed Tauri plugin versions; reinstalling locked dependencies..." -ForegroundColor Yellow
+        $installDependencies = $true
+    }
+}
+
+if ($installDependencies) {
     Write-Host "Installing project dependencies with $($packageManager.Name)..."
     if ($usingPnpm) {
         if ($hasPnpmLock) { & $packageManager.Source install --frozen-lockfile }

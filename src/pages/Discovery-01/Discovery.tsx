@@ -19,24 +19,31 @@ const DEFAULT_SIZE_RANGE: SizeRange = { min: 0, max: 600 * 1024 * 1024 * 1024 };
 
 // Fetcher for createResource
 async function fetchDiscoveryData() {
-  const [resultGame, downloadLaterList] = await Promise.all([
+  const [gamesResult, savedGamesResult] = await Promise.allSettled([
     gameCacheInst.getDiscoveryGames(),
-    libraryInst.getGamesToDownload()
+    libraryInst.getGamesToDownload(),
   ]);
 
-  const res = await gameCacheInst.getDiscoveryGames();
-  if (res.status === "ok") {
-    console.log("Games", res.data.length)
+  if (gamesResult.status === "rejected") {
+    console.error("Discovery catalog request failed:", gamesResult.reason);
+    return { games: [] as Game[], toDownloadLater: new Set<string>(), error: "The catalog could not be loaded." };
   }
-  const toDownloadLater = new Set(downloadLaterList.map(g => g.title));
-
-  if (resultGame.status === "ok") {
-
-    const games = await gameCacheInst.removeNSFW(resultGame.data);
-
-    return { games, toDownloadLater };
+  if (gamesResult.value.status !== "ok") {
+    return { games: [] as Game[], toDownloadLater: new Set<string>(), error: "The catalog could not be loaded." };
   }
-  return { games: [] as Game[], toDownloadLater };
+
+  const games = await gameCacheInst.removeNSFW(gamesResult.value.data);
+  const toDownloadLater = savedGamesResult.status === "fulfilled"
+    ? new Set(savedGamesResult.value.map((game) => game.title))
+    : new Set<string>();
+
+  return {
+    games,
+    toDownloadLater,
+    error: savedGamesResult.status === "rejected"
+      ? "Games loaded, but saved-game status could not be checked."
+      : null,
+  };
 }
 
 export default function DiscoveryPage() {
@@ -68,7 +75,7 @@ export default function DiscoveryPage() {
   const availableGenres = createMemo(() => getAllGenres(games()));
   const repackSizeRange = createMemo(() => games().length ? getSizeRange(games(), 'repack') : DEFAULT_SIZE_RANGE);
   const originalSizeRange = createMemo(() => games().length ? getSizeRange(games(), 'original') : DEFAULT_SIZE_RANGE);
-  const scrollElement = createMemo(() => document.getElementById('scrollElement') as HTMLElement);
+  const scrollElement = () => document.getElementById('scrollElement');
   const filteredGames = createMemo(() => filterGames(games(), filters()));
   const totalPages = createMemo(() => Math.ceil(filteredGames().length / ITEMS_PER_PAGE));
   const paginatedGames = createMemo(() => {
@@ -79,12 +86,12 @@ export default function DiscoveryPage() {
   const handleFilterChange = (newFilters: FilterState) => {
     setFilters(newFilters);
     setCurrentPage(1);
-    scrollElement().scrollTo({ top: 0, behavior: "instant" });
+    scrollElement()?.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
-    scrollElement().scrollTo({ top: 0, behavior: scrollBehavior() })
+    scrollElement()?.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
 
   return (
@@ -95,6 +102,15 @@ export default function DiscoveryPage() {
         <h1 class="mt-1 font-titles text-2xl font-semibold tracking-tight text-text sm:text-3xl">Browse games</h1>
         <p class="mt-1 max-w-2xl text-sm leading-relaxed text-muted">Narrow the catalog by genre or download size, then save games for later.</p>
       </header>
+
+      <Show when={data()?.error}>
+        <div role="status" class="mx-auto mb-3 flex w-full max-w-screen-2xl items-center justify-between gap-3 px-5 text-sm text-amber-300 sm:px-6">
+          <span>{data()?.error}</span>
+          <button type="button" class="shrink-0 rounded-md border border-amber-300/30 px-3 py-1.5 hover:bg-amber-300/10" onClick={() => refetch()}>
+            Retry
+          </button>
+        </div>
+      </Show>
 
       {/* Sticky Header */}
       <div class="sticky top-0 z-30 border-y border-secondary-20/30 bg-background/95 px-4 py-3 backdrop-blur-sm">
@@ -130,7 +146,7 @@ export default function DiscoveryPage() {
             )}
           </For>
 
-          <Show when={paginatedGames().length === 0}>
+          <Show when={!data.loading && !data()?.error && paginatedGames().length === 0}>
             <div class="col-span-full flex flex-col items-center justify-center rounded-xl border border-secondary-20/30 bg-background-70 py-16 text-muted">
               <p class="text-base font-medium text-text">No games found</p>
               <p class="mt-1 text-sm">Try changing your search or filters.</p>

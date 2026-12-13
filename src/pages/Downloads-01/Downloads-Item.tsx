@@ -24,8 +24,18 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
     const { notify } = useToast();
 
     onMount(() => {
+        // Prefer the current job snapshot. Local storage is only a fallback because
+        // it may describe an older transfer session with no file details.
         const saved = localStorage.getItem(`job-${props.item().id}`);
-        if (saved) setJobStatus(JSON.parse(saved));
+        if (props.item().status) {
+            setJobStatus(props.item().status);
+        } else if (saved) {
+            try {
+                setJobStatus(JSON.parse(saved));
+            } catch (error) {
+                console.warn("Ignoring invalid cached download status", error);
+            }
+        }
 
         // Check initial state from installer service
         if (installerService.isInstallFailed(props.item().id)) {
@@ -201,6 +211,37 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
         setFileStore(reconcile(newFiles));
     });
 
+    const displayFiles = createMemo(() => {
+        const liveFiles = Object.values(fileStore);
+        if (liveFiles.length) return liveFiles;
+
+        const job = props.item();
+        if (job.source === "Ddl") {
+            return (job.ddl?.files ?? []).map((file, index) => ({
+                index,
+                path: file.filename,
+                length: file.size,
+                completedLength: 0,
+                selected: true,
+                uris: [],
+            } as File));
+        }
+
+        const torrent = job.torrent;
+        if (!torrent) return [];
+        const selectedIndices = new Set(torrent.file_indices);
+        return torrent.torrent_files
+            .filter((file) => selectedIndices.has(file.file_index))
+            .map((file) => ({
+                index: file.file_index,
+                path: String(file.file_name),
+                length: file.length,
+                completedLength: 0,
+                selected: true,
+                uris: [],
+            } as File));
+    });
+
 
 
     async function removeDownload() {
@@ -276,7 +317,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
 
     return (
         <div class="overflow-hidden rounded-xl border border-secondary-20/45 bg-popup-background shadow-sm transition-colors hover:border-accent/35">
-            <div class="flex flex-col md:flex-row h-full">
+            <div class="flex flex-col md:flex-row">
                 <div class="flex items-center gap-3 border-b border-secondary-20/30 p-4 md:w-[310px] md:shrink-0 md:border-b-0 md:border-r xl:w-[350px]">
                     <img
                         src={props.item().game.img}
@@ -306,7 +347,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                 </div>
 
                 <div class="flex-1 flex flex-col">
-                    <div class="flex flex-col h-full sm:flex-row items-stretch sm:items-center gap-4 p-4">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 p-4">
                         {/* Speeds */}
                         <div class="flex shrink-0 gap-4 sm:gap-5">
                             <div class="flex items-center gap-2 min-w-[92px]">
@@ -412,20 +453,20 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                 </div>
             </div>
 
-            <Show when={!!Object.values(fileStore).length}>
+            <Show when={filesExpanded()}>
 
                 <div
-                    class={`overflow-scroll no-scrollbar transition-all duration-300 ease-in-out ${filesExpanded() ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"
-                        }`}
+                    class="max-h-[420px] overflow-y-auto border-t border-secondary-20/30"
                 >
-                    <div class="space-y-3">
-                        <h4 class="text-sm font-semibold text-text flex items-center gap-2 px-4 pt-4">
-                            <Folder class="w-4 h-4" />
-                            Downloading Files
-                        </h4>
-
-                        <DownloadFiles gameFiles={fileStore} />
-                    </div>
+                    <h4 class="text-sm font-semibold text-text flex items-center gap-2 px-4 pt-4">
+                        <Folder class="w-4 h-4" />
+                        Downloading Files <span class="text-xs font-normal text-muted">({displayFiles().length})</span>
+                    </h4>
+                    <Show when={displayFiles().length > 0} fallback={
+                        <p class="px-4 py-4 text-sm text-muted">File details are not available yet. They will appear when the download service reports them.</p>
+                    }>
+                        <DownloadFiles gameFiles={Object.fromEntries(displayFiles().map(file => [file.path, file]))} />
+                    </Show>
                 </div>
             </Show>
         </div>

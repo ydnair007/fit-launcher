@@ -21,6 +21,7 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
   const [saveLabel, setSaveLabel] = createSignal("Save");
   const [dirtyPaths, setDirtyPaths] = createSignal<Set<string>>(new Set());
   const [pulsePaths, setPulsePaths] = createSignal<Set<string>>(new Set());
+  const [settingsLoadError, setSettingsLoadError] = createSignal(false);
 
 
   const selectedPart = () =>
@@ -32,6 +33,7 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
     | "appinfo";
 
   async function getCurrentSettings() {
+    setSettingsLoadError(false);
     try {
       const dns = await GlobalSettingsApi.getDnsSettings();
       const installation_settings = await GlobalSettingsApi.getInstallationSettings();
@@ -41,21 +43,34 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
       setGlobalSettings({ dns, installation_settings, display });
       setDirtyPaths(new Set<string>()); // Clear dirty tracking on load
     } catch (error: unknown) {
+      setSettingsLoadError(true);
       await showError(error, "Error getting settings");
     }
   }
 
-  onMount(async () => {
-    getCurrentSettings();
+  async function loadGlobalSettings() {
+    setSettingsLoadError(false);
+    setGlobalSettings(null);
+    setCacheSettings(null);
+    try {
+      const [download] = await Promise.all([
+        DownloadSettingsApi.getDownloadSettings(),
+        getCurrentSettings(),
+      ]);
 
-    const download = await DownloadSettingsApi.getDownloadSettings();
-
-    if (download.status === "ok") {
-      setCacheSettings(download.data.cache)
-    } else {
-      showError("Error getting download settings");
+      if (download.status === "ok") {
+        setCacheSettings(download.data.cache);
+      } else {
+        setSettingsLoadError(true);
+        await showError(download.error, "Error getting download settings");
+      }
+    } catch (error) {
+      setSettingsLoadError(true);
+      await showError(error, "Error getting download settings");
     }
-  });
+  }
+
+  onMount(() => { void loadGlobalSettings(); });
 
 
 
@@ -70,24 +85,13 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
       await GlobalSettingsApi.setGamehubSettings(settings.display);
     }
 
-    // DNS changes require a restart to take effect
-    if (selectedPart() === "dns") {
-      const shouldRestart = await confirm(
-        "DNS settings require a restart to take effect.\nWould you like to restart FitLauncher now?",
-        { title: "FitLauncher", kind: "info" }
-      );
-      if (shouldRestart) {
-        await relaunch();
-      }
-    }
   }
 
   async function handleSaveCache(settings: CacheSettings) {
     if (settings.cache_size) {
-      console.debug("New cache capacity is: ", settings.cache_size)
       const res = await commands.setCapacity(settings.cache_size);
       if (res.status === "error") {
-        showError("Error setting cache size" + res.error)
+        throw new Error(`Error setting cache size: ${res.error}`);
       }
     }
   }
@@ -111,7 +115,7 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
         setDirtyPaths(new Set<string>()); // Clear dirty after animation
       }, 1000);
 
-      // DNS changes require a restart to take effect
+      // DNS changes require a restart to take effect.
       if (selectedPart() === "dns") {
         const shouldRestart = await confirm(
           "DNS settings require a restart to take effect.\nWould you like to restart FitLauncher now?",
@@ -218,7 +222,14 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
   const savePulse = (path: string) => pulsePaths().has(path);
 
   return (
-    <Show when={globalSettings() && cacheSettings} fallback={<LoadingPage />}>
+    <Show when={globalSettings() && cacheSettings()} fallback={
+      <Show when={settingsLoadError()} fallback={<LoadingPage />}>
+        <div role="alert" class="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+          <p class="text-sm text-muted">Settings could not be loaded.</p>
+          <Button label="Retry" variant="bordered" onClick={() => void loadGlobalSettings()} />
+        </div>
+      </Show>
+    }>
       <div class="flex flex-col gap-6 h-full w-auto p-3 justify-between">
         {{
           display: (

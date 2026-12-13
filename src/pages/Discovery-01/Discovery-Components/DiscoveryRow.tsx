@@ -43,8 +43,13 @@ export default function DiscoveryRow(props: DiscoveryRowProps) {
     );
 
     const handleGoToGame = async () => {
-        const uuid = await commands.hashUrl(props.game.href);
-        navigate(`/game/${uuid}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
+        try {
+            const uuid = await commands.hashUrl(props.game.href);
+            navigate(`/game/${uuid}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
+        } catch (error) {
+            console.error("Failed to open game details:", error);
+            notify("Could not open this game's details. Please try again.", { type: "error" });
+        }
     };
 
 
@@ -73,7 +78,7 @@ export default function DiscoveryRow(props: DiscoveryRowProps) {
             role="link"
             tabIndex={0}
             aria-label={`View ${props.game.title}`}
-            onClick={handleGoToGame}
+            onClick={() => void handleGoToGame()}
             onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === 'Enter' || event.key === ' ') {

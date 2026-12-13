@@ -213,7 +213,12 @@ export const useGameDatabase = (
   game: Accessor<DownloadedGame | null | undefined>
 ): Accessor<DownloadedGame | null> => {
   const [downloadedGames] = createResource(async () => {
-    return await commands.getDownloadedGames();
+    try {
+      return await commands.getDownloadedGames();
+    } catch (error) {
+      console.error("Could not load the local game library:", error);
+      return [];
+    }
   });
 
   const foundGame = createMemo<DownloadedGame | null>(() => {

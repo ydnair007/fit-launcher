@@ -39,6 +39,7 @@ function Library() {
   const [selectedCollection, selectCollection] = createSignal(downloadedCollection);
   const [isLoading, setIsLoading] = createSignal(true);
   const [loadFailed, setLoadFailed] = createSignal(false);
+  const [loadWarning, setLoadWarning] = createSignal("");
   let gamesPane: HTMLDivElement | undefined;
   const isDownloadedView = () => selectedCollection() === downloadedCollection;
   const selectedGames = () => collectionList()[selectedCollection()] ?? [];
@@ -65,13 +66,21 @@ function Library() {
     localStorage.setItem("library-layout", layout);
   }
 
-  onMount(async () => {
+  async function loadLibrary() {
+    setIsLoading(true);
+    setLoadFailed(false);
+    setLoadWarning("");
     try {
-      const [collections, downloadedGames, gamesToDownload] = await Promise.all([
+      const results = await Promise.allSettled([
         libraryAPI.getCollectionsList(),
         libraryAPI.getDownloadedGames(),
         libraryAPI.getGamesToDownload(),
       ]);
+
+      const [collectionsResult, downloadedResult, queueResult] = results;
+      const collections = collectionsResult.status === "fulfilled" ? collectionsResult.value : [];
+      const downloadedGames = downloadedResult.status === "fulfilled" ? downloadedResult.value : [];
+      const gamesToDownload = queueResult.status === "fulfilled" ? queueResult.value : [];
 
       const normalizedCollections: Record<string, Game[]> = {};
 
@@ -87,13 +96,20 @@ function Library() {
 
       setCollectionList(normalizedCollections);
       setDownloadedGamesList(downloadedGames);
+      const rejectedCount = results.filter((result) => result.status === "rejected").length;
+      setLoadFailed(rejectedCount === results.length);
+      if (rejectedCount > 0 && rejectedCount < results.length) {
+        setLoadWarning("Some library data could not be loaded. Retry to refresh the missing sections.");
+      }
     } catch (err) {
       setLoadFailed(true);
       await showError(err);
     } finally {
       setIsLoading(false);
     }
-  });
+  }
+
+  onMount(() => { void loadLibrary(); });
 
 
   async function createNewCollection(collectionName: string) {
@@ -335,7 +351,18 @@ function Library() {
 
         <div ref={gamesPane} class="min-h-0 flex-1 overflow-auto px-5 py-5 [scrollbar-color:var(--color-secondary-30)_transparent] lg:px-6">
           <Show when={!isLoading()} fallback={<p role="status" class="py-8 text-sm text-muted">Loading Library…</p>}>
-            <Show when={!loadFailed()} fallback={<p role="status" class="py-8 text-sm text-muted">The Library could not be loaded. Reopen it to try again.</p>}>
+            <Show when={loadWarning()}>
+              <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300/25 bg-amber-300/5 px-3 py-2 text-sm text-amber-200">
+                <span>{loadWarning()}</span>
+                <button type="button" class="rounded-md border border-amber-300/30 px-3 py-1.5 hover:bg-amber-300/10" onClick={() => void loadLibrary()}>Retry</button>
+              </div>
+            </Show>
+            <Show when={!loadFailed()} fallback={
+              <div role="alert" class="flex flex-wrap items-center justify-between gap-3 py-8 text-sm text-muted">
+                <span>The Library could not be loaded.</span>
+                <button type="button" class="rounded-md border border-secondary-20/50 px-3 py-1.5 text-text hover:bg-secondary-20/30" onClick={() => void loadLibrary()}>Retry</button>
+              </div>
+            }>
               <Show when={isDownloadedView()} fallback={
                 <CollectionList
                   collectionGamesList={selectedGames}
