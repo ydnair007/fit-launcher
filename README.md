@@ -10,6 +10,40 @@ Fit Launcher is a lightweight desktop application for browsing a game catalog, o
 - Configure download, debrid, and application settings.
 - Use a compact dark interface designed for desktop.
 
+## Screenshots
+
+The interface has been refreshed across the launcher, from game discovery to download management. These screenshots show the current UI.
+
+### Game hub
+
+Featured picks use a compact, clickable card, followed by new additions and recently updated games.
+
+![Fit Launcher game hub showing the featured pick and new games](docs/screenshots/game-hub.png)
+
+### Discovery
+
+Browse the full catalog with filters, game details, and save-to-library controls.
+
+![Fit Launcher discovery page showing catalog cards and filters](docs/screenshots/discovery.png)
+
+### Library
+
+Organize downloaded games and launch or manage them from one place.
+
+![Fit Launcher library showing a downloaded game](docs/screenshots/library.png)
+
+### Downloads
+
+Review transfer activity, progress, and install actions in the download manager.
+
+![Fit Launcher downloads page showing transfer progress and controls](docs/screenshots/downloads.png)
+
+### Settings
+
+Adjust display preferences, themes, network, installation, and download options.
+
+![Fit Launcher settings page showing display preferences and theme controls](docs/screenshots/settings.png)
+
 ## Download
 
 Installers are published on the [GitHub Releases page](https://github.com/ydnair007/fit-launcher/releases). For now, you can also build the Windows installer from source using the steps below.
