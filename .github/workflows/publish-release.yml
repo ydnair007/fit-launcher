@@ -1,0 +1,49 @@
+name: Publish draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag to publish (for example, app-v4.2.1)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify updater assets and publish draft
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = context.payload.inputs.tag;
+            const version = tag.replace(/^app-v/, '');
+            const { owner, repo } = context.repo;
+            const { data: release } = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+            const assets = new Set(release.assets.map((asset) => asset.name));
+            const requiredAssets = [
+              `Fit Launcher_${version}_x64-setup.exe`,
+              `Fit Launcher_${version}_x64-setup.exe.sig`,
+              `Fit Launcher_${version}_x64-setup.nsis.zip`,
+              `Fit Launcher_${version}_x64-setup.nsis.zip.sig`,
+              'latest.json',
+            ];
+            const missingAssets = requiredAssets.filter((name) => !assets.has(name));
+            if (missingAssets.length > 0) {
+              throw new Error(`Release ${tag} is missing required updater assets: ${missingAssets.join(', ')}`);
+            }
+            if (!release.draft) {
+              core.info(`Release ${tag} is already published.`);
+              return;
+            }
+            const { data: published } = await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id: release.id,
+              draft: false,
+              make_latest: 'true',
+            });
+            core.notice(`Published ${published.tag_name}: ${published.html_url}`);
