@@ -1,0 +1,16 @@
+# ignore per-project build configuration
+/.cargo
+
+node_modules
+dist
+*.xml
+temp
+examples
+target
+test.json
+test_info.json
+/.idea/
+/.vscode/
+/SCRATCHPAD.md
+/Fit Launcher_4.2.0_x64-setup.exe
+/images/
