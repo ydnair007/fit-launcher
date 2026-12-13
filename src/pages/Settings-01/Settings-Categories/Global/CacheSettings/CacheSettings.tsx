@@ -108,6 +108,7 @@ function CacheContent(props: SettingsSectionProps<CacheSettings | null>) {
       });
     } catch (err) {
       console.error("check() failed:", err);
+      await showError(err);
     } finally {
       setUpdateClicked(false);
     }

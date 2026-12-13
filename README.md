@@ -48,7 +48,14 @@ Adjust display preferences, themes, network, installation, and download options.
 
 Installers are published on the [GitHub Releases page](https://github.com/ydnair007/fit-launcher/releases). For now, you can also build the Windows installer from source using the steps below.
 
-Automatic in-app updates are currently disabled while this project establishes its own signed update key. Download new versions from the Releases page and install them manually.
+Signed in-app updates are configured for future releases. The current v4.2.0 installer predates this project's update signing key, so it must be updated manually from the Releases page before in-app updates can be used.
+
+To enable signed builds in GitHub Actions, add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `TAURI_SIGNING_PRIVATE_KEY` — the contents of your local `fit-launcher.key` file.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — the password used when generating that key.
+
+Never commit the private key or password. The release workflow creates a draft release with signed updater artifacts and a `latest.json` manifest; publish that draft to make the update available. The first updater-enabled release is v4.2.1, so v4.2.0 users must install it manually once.
 
 ## Build on Windows
 
