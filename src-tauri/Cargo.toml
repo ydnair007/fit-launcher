@@ -20,7 +20,7 @@ codegen-units = 256
 [profile.release]
 incremental = false
 debug = false
-strip = "symbols"
+strip = false
 lto = true
 codegen-units = 1
 
