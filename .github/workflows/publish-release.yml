@@ -22,7 +22,11 @@ jobs:
             const tag = context.payload.inputs.tag;
             const version = tag.replace(/^app-v/, '');
             const { owner, repo } = context.repo;
-            const { data: release } = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+            const { data: releases } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 });
+            const release = releases.find((candidate) => candidate.tag_name === tag);
+            if (!release) {
+              throw new Error(`No release found with tag ${tag}.`);
+            }
             const assets = new Set(release.assets.map((asset) => asset.name));
             const requiredAssets = [
               `Fit Launcher_${version}_x64-setup.exe`,
